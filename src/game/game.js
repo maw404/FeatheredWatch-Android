@@ -1,3 +1,5 @@
+import { profile } from './economy.js'
+import { miners, rocks } from './grotto.js'
 import { queues, refreshQueue, shuffle, legal } from './queue.js'
 import { openEditor, editorAudio, editorKey, drawEditor, importFile } from './editor.js'
 import { custom, blank, saved, saveMap } from './maps.js'
@@ -105,12 +107,46 @@ function gallery(map) {
   return box
 }
 
-try {
-  progress = JSON.parse(localStorage.getItem('fw-stars') || '{}') || {}
-} catch {}
+const account = profile(localStorage),
+  wallet = account.wallet
+progress = account.data
+const balance = () => 'Зерно  ' + wallet.grain + '   •   Самоцветы  ' + wallet.gems
+function offer() {
+  g.phase = 'offer'
+  g.banner = ''
+  drag = null
+  pointers.clear()
+  pinch = null
+  view.fit(g)
+  show('offer', true)
+  const extra = g.index >= 20 ? 'pick' : g.index >= 10 ? 'frostBlack' : 'black'
+  label('funds', balance())
+  label('buy', skills[extra][0] + ' за 3 самоцвета')
+  $('buy').disabled = wallet.gems < 3
+  $('exchange').disabled = wallet.grain < 6
+  $('buy').onclick = () => {
+    if (g?.phase !== 'offer' || !account.buy()) return label('funds', 'Не удалось сохранить покупку')
+    show('offer', false)
+    g.map.ammo.push(extra)
+    g.queues[0].order.push(extra)
+    turn(0)
+  }
+}
+$('exchange').onclick = () => {
+  if (g?.phase === 'offer' && account.exchange()) offer()
+}
+$('decline').onclick = () => {
+  if (g?.phase === 'offer') {
+    show('offer', false)
+    finish(1)
+  }
+}
+$('restart').onclick = () => start(g.mode, g.index)
 let g = null,
   world = null,
   drag = null,
+  pointers = new Map(),
+  pinch = null,
   acc = 0,
   prev = performance.now(),
   page = 'home',
@@ -152,12 +188,16 @@ function menu(id, title, hint = '') {
   $('options').className = id === 'levels' ? 'grid' : ''
 }
 function dispose() {
+  for (const chip of document.querySelectorAll('.gemFlight')) chip.remove()
   world?.dispose()
   world = null
   g = null
   drag = null
+  pointers.clear()
+  pinch = null
   acc = 0
   canvas.style.cursor = 'default'
+  show('offer', false)
   show('hud', false)
   show('finish', false)
 }
@@ -178,7 +218,7 @@ function home() {
   show('steam', true)
   totals()
   label('steam', status.online ? (api.isMobile ? '●  Онлайн  ·  ' : '●  Steam  ·  ') + status.name : (api.isMobile ? '○  Офлайн' : '○  Steam  ·  Офлайн'))
-  $('steam').title = status.online ? 'Сеть готова' : status.error
+  $('steam').title = status.online ? (api.isMobile ? 'Онлайн готов' : 'Steam подключён') : status.error
   $('steam').classList.toggle('good', status.online)
 }
 let testPass = false,
@@ -202,8 +242,10 @@ function locations() {
   menu('locations', 'Выбор локации')
   const summer = totals(),
     snow = totals(10),
+    deep = totals(20),
+    open = snow.cleared === 10 || testPass,
     unlocked = summer.cleared === 10 || testPass
-  label('stars', '★ ' + (summer.stars + snow.stars) + ' / 60')
+  label('stars', '★ ' + (summer.stars + snow.stars + deep.stars) + ' / 90')
   for (const winter of [false, true]) {
     const { points, stars, cleared } = winter ? snow : summer
     const name = winter ? 'Ледяной перевал' : 'Зелёные холмы'
@@ -237,8 +279,9 @@ function locations() {
   const tile = btn(
     '',
     () => {
-      menu('soon', 'Сияющий Грот')
-      $('options').append(node('strong', 'Скоро...'))
+      if (!open) return label('notice', 'Пройди все 10 уровней Ледяного перевала')
+      if (localStorage.getItem('fw-grotto-comic') === 'yes') levelMenu(20)
+      else comic(0, 'grotto')
     },
     'location',
   )
@@ -247,7 +290,15 @@ function locations() {
   art.width = 720
   art.height = 912
   grotto(art)
-  tile.append(art, node('strong', 'Сияющий Грот'), node('div', 'Скоро...', 'progress'))
+  const bar = node('div', '', 'progress')
+  if (open)
+    bar.append(
+      node('span', deep.points.toLocaleString('ru-RU') + ' очков'),
+      node('b', deep.stars + ' / 30 ★'),
+      node('span', deep.cleared + ' / 10 ур.'),
+    )
+  else bar.append(node('span', 'Перевал • ' + snow.cleared + ' из 10'))
+  tile.append(art, node('strong', 'Сияющий Грот'), bar)
   $('options').append(tile)
 }
 const hills = [
@@ -295,9 +346,28 @@ const winterStory = [
     '«За мной!» — крикнул Дятел. «Я пробью сугробы, а вы берите крепость. Вон там, за перевалом!»',
   ],
 ]
+const mineStory = [
+  [
+    'Свет за поворотом',
+    'Из глубины донёсся скрежет колёс. Чёрная тень подняла фонарь. «Эй, кто тут ходит по моим рельсам?»',
+  ],
+  [
+    'Киркух',
+    'Под золотой каской блеснули фиолетовые перья. «Я Киркух! Прокладываю здесь тоннели уже девять зим».',
+  ],
+  [
+    'Путь на волю',
+    '«Знаю дорогу наверх. Выведу вас, только держитесь света. Там, где не справится кирка, поможет Хорд».',
+  ],
+  [
+    'Следом за огоньком',
+    'Рубин дал знак. Стая свернула за Киркухом вглубь Грота. Впереди зазвенели первые жилы аметиста.',
+  ],
+]
 function comic(n, kind = 'polar') {
-  const story = kind === 'hills' ? hills : kind === 'final' ? finale : winterStory
-  const exit = () => levelMenu(kind === 'hills' ? 0 : 10)
+  const story =
+    kind === 'grotto' ? mineStory : kind === 'hills' ? hills : kind === 'final' ? finale : winterStory
+  const exit = () => levelMenu(kind === 'grotto' ? 20 : kind === 'hills' ? 0 : 10)
   if (n >= story.length) return exit()
   menu('comic', story[n][0])
   const art = node('canvas', '', 'panelArt')
@@ -313,16 +383,36 @@ function comic(n, kind = 'polar') {
       btn(n === 3 ? 'К уровням' : 'Далее', () => comic(n + 1, kind), 'gold'),
     ),
   )
-  if (kind !== 'final') localStorage.setItem(kind === 'hills' ? 'fw-hills-comic' : 'fw-comic-seen', 'yes')
+  if (kind !== 'final')
+    localStorage.setItem(
+      kind === 'grotto' ? 'fw-grotto-comic' : kind === 'hills' ? 'fw-hills-comic' : 'fw-comic-seen',
+      'yes',
+    )
   sound.play(
-    (kind === 'hills'
-      ? ['white', 'grunt', 'red', 'steps']
-      : kind === 'final'
-        ? ['drill', 'rope', 'freeze', 'cart']
-        : ['steps', 'blizzard', 'freeze', 'drill'])[n],
+    (kind === 'grotto'
+      ? ['cart', 'pick', 'mole', 'jewel']
+      : kind === 'hills'
+        ? ['white', 'grunt', 'red', 'steps']
+        : kind === 'final'
+          ? ['drill', 'rope', 'freeze', 'cart']
+          : ['steps', 'blizzard', 'freeze', 'drill'])[n],
   )
 }
 const guide = {
+  pick: [
+    'Рудокоп',
+    4,
+    5,
+    'Камень и самоцветы',
+    'Щёлкни до контакта. Кирка прошивает жилы, руду и каменные стены по направлению полёта.',
+  ],
+  mole: [
+    'Землекоп',
+    3,
+    4,
+    'Подкоп под монолит',
+    'Клик направит Хорда в землю. Нажми ещё раз под целью, чтобы вырваться наверх. В конце тоннеля он вынырнет сам.',
+  ],
   frostRed: [
     'Волна',
     3,
@@ -397,6 +487,7 @@ const polarBlocks = {
   ramp: ['Трамплин', 'Подбрасывает птицу к верхним этажам.'],
 }
 const blocks = {
+  ...Object.fromEntries(Object.entries(rocks).map(([k, a]) => [k, [a[0], a[3]]])),
   wood: ['Дерево', 'Искра на высокой скорости проламывает балки.'],
   glass: ['Стекло', 'Лёгкие стеклянные опоры удобно разбивать Инеем.'],
   stone: ['Камень', 'Сбей основание. Плита раздавит нижний этаж.'],
@@ -408,6 +499,7 @@ const blocks = {
   barrel: ['Бочка', 'При взрыве разбрасывает горящие осколки.'],
 }
 const vulnerabilities = {
+  ...Object.fromEntries(Object.entries(miners).map(([k, a]) => [k, a[5]])),
   builder: 'Каска смягчает лёгкие удары сверху. Бей сбоку или сбрось с крыши.',
   sapper: 'При гибели взрывается и разбивает хрупкие детали поблизости.',
   brute: 'Тяжёлый и живучий. Подруби опору, чтобы при падении он разломал соседние блоки.',
@@ -434,7 +526,7 @@ function bestiary(second = false) {
   $('options').append(tabs, shelf)
   if (!second) {
     const variants = { red: 'frostRed', black: 'frostBlack', heavy: 'frostHeavy' }
-    ;[...birds, 'drill'].forEach((base, i) => {
+    ;[...birds, 'drill', 'pick', 'mole'].forEach((base, i) => {
       const card = node('article'),
         art = node('canvas'),
         data = { art, k: base, offset: i * 633 }
@@ -490,7 +582,9 @@ function bestiary(second = false) {
         y: item ? 46 : 37,
         r:
           item || ['boulder', 'snowball'].includes(k)
-            ? { minion: 16, pig: 20, guard: 23, king: 24, builder: 20, brute: 26, sapper: 20 }[k] || 30
+            ? miners[k]
+              ? 22
+              : { minion: 16, pig: 20, guard: 23, king: 24, builder: 20, brute: 26, sapper: 20 }[k] || 30
             : undefined,
         w: k === 'icicle' ? 22 : k === 'barrel' ? 40 : 52,
         h: k === 'icicle' ? 52 : k === 'barrel' ? 56 : 42,
@@ -515,27 +609,29 @@ function bestiary(second = false) {
   label('notice', 'Масса указана для образца 100 × 20. Чем больше деталь, тем она тяжелее.')
 }
 function goBack() {
-  if (page === 'comic') return levelMenu(comicFrame.kind === 'hills' ? 0 : 10)
-  if (page === 'soon') return locations()
+  if (page === 'comic')
+    return levelMenu(comicFrame.kind === 'grotto' ? 20 : comicFrame.kind === 'hills' ? 0 : 10)
+
   if (page === 'levels') return locations()
   if (page === 'mine') return workshop()
   home()
 }
 function levelMenu(startAt = 0) {
-  if (startAt !== 10) startAt = 0
+  if (startAt !== 10 && startAt !== 20) startAt = 0
   dispose()
   menu(
     'levels',
-    startAt ? 'Ледяной перевал' : 'Зелёные холмы',
+    startAt === 20 ? 'Сияющий Грот' : startAt ? 'Ледяной перевал' : 'Зелёные холмы',
     'Выбирай любой уровень. Лучшие результаты сохраняются на этом устройстве.',
   )
-  $('panel').classList.toggle('winterMap', !!startAt)
+  $('panel').classList.toggle('winterMap', startAt === 10)
+  $('panel').classList.toggle('mineMap', startAt === 20)
   {
     const bar = row(
-      btn('Комикс', () => comic(0, startAt ? 'polar' : 'hills'), 'gold'),
+      btn('Комикс', () => comic(0, startAt === 20 ? 'grotto' : startAt ? 'polar' : 'hills'), 'gold'),
       node('span', '★ ' + totals(startAt).stars + ' / 30'),
     )
-    if (startAt && progress[19]?.stars) bar.append(btn('Финал', () => comic(0, 'final')))
+    if (startAt === 10 && progress[19]?.stars) bar.append(btn('Финал', () => comic(0, 'final')))
     bar.classList.add('wide')
     $('options').append(bar)
   }
@@ -575,7 +671,11 @@ function online(error = '') {
   menu(
     'online',
     'Онлайн-дуэль',
-    error || status.error || 'Создай комнату и отправь 6-значный код другу (P2P по сети).',
+    error ||
+      status.error ||
+      (api.isMobile
+        ? 'Создай комнату и отправь другу 6-значный код. Соединение идёт через WebSocket-релей.'
+        : 'Поделись кодом с другом. Для игры нужны два разных аккаунта Steam.'),
   )
   if (!status.online) return
   const nick = node('input')
@@ -602,7 +702,7 @@ function online(error = '') {
 async function connect(code) {
   if (busy) return
   busy = true
-  label('notice', api.isMobile ? 'Подключение к сети…' : 'Подключение к Steam…')
+  label('notice', api.isMobile ? 'Подключение к серверу комнат…' : 'Подключение к Steam…')
   try {
     const r = await (code === null ? api.create() : api.join(code))
     if (page !== 'online') return
@@ -627,12 +727,11 @@ function refreshLobby(pingOnly = false) {
   }
   if (!net.room) return
   const both = net.names.every(Boolean)
+  const srv = api.serverName?.() ? api.serverName() + '  ·  ' : ''
   const detail = both
-    ? (api.isMobile ? 'Онлайн P2P  ·  ' : 'Steam P2P  ·  ') +
-      (net.dual ? '2 канала' : 'общий канал') +
-      '  ·  ' +
+    ? (api.isMobile ? 'Онлайн WS  ·  ' + srv : 'Steam P2P  ·  ' + (net.dual ? '2 канала' : 'общий канал') + '  ·  ') +
       (net.rtt === null ? 'Проверка связи…' : net.rtt + ' мс')
-    : 'Передай код второму игроку.'
+    : (api.isMobile && srv ? 'Сервер ' + api.serverName() + '  ·  ' : '') + 'Передай код второму игроку.'
   if (pingOnly && page === 'lobby') return label('notice', detail)
   menu('lobby', 'Комната  ·  ' + net.room.code, detail)
   const copy = btn('Скопировать код', async () => {
@@ -669,6 +768,7 @@ function start(mode, index) {
   dispose()
   page = 'play'
   const map = getMap(mode, index)
+  map.ammo = [...map.ammo]
   g = {
     mode,
     index,
@@ -686,6 +786,8 @@ function start(mode, index) {
     score: 0,
     items: map.items,
     names: mode === 'online' ? net.names : ['Синие', 'Красные'],
+    holes: [],
+    pain: new Map(),
     particles: new Particles(),
     replica: new Replica(),
     aim: null,
@@ -738,6 +840,7 @@ function begin({ side, wind, spent }) {
   g.wind = wind
   g.spent = spent
   g.used = false
+  g.secondClick = false
   g.lockedSkill = false
   g.aim = null
   g.serial = 0
@@ -799,6 +902,33 @@ function mine() {
   return !g.online || net.me === g.side
 }
 function fx(e) {
+  if (e.k === 'grunt') g.pain.set(e.target, performance.now())
+  if (e.k === 'hole' || e.k === 'rise') {
+    g.holes.push(e.x)
+    if (g.holes.length > 24) g.holes.shift()
+  }
+  if (e.k === 'jewel' && g.mode === 'campaign' && !g.ownMap && g.index >= 20) {
+    if (!account.collect()) {
+      g.banner = 'Не удалось сохранить баланс'
+      g.until = performance.now() + 2400
+    }
+    const start = view.screen(e.x, e.y),
+      target = $('wallet').getBoundingClientRect()
+    const chip = node('span', '◆', 'gemFlight')
+    document.body.append(chip)
+    const point = (x, y) => 'translate(' + x + 'px,' + y + 'px)'
+    const fly = chip.animate(
+      [
+        { transform: point(start.x, start.y) + ' scale(.4)' },
+        { transform: point(start.x + 24, start.y - 70) + ' scale(1.3)', offset: 0.28 },
+        { transform: point(target.right - 24, target.top) + ' scale(.55)' },
+      ],
+      { duration: 760, easing: 'ease-in' },
+    )
+    fly.onfinish = fly.oncancel = () => chip.remove()
+    $('wallet').animate([{ transform: 'scale(1.13)', color: '#ffa9ff' }, {}], 380)
+  }
+
   if (e.k !== 'out') {
     if (!['chips', 'frostRed', 'frostBlack'].includes(e.k)) sound.play(e.k, 1, e.hit)
     g.particles.emit(e)
@@ -837,7 +967,13 @@ function fire(v) {
   if (g.online) send('FIRE', { items: world.list(), frame: g.frame })
 }
 function skill() {
-  if (g.lockedSkill || g.used || !['fly', 'wait'].includes(g.phase)) return
+  if (
+    g.lockedSkill ||
+    (g.used && (g.kind !== 'mole' || g.secondClick)) ||
+    !['fly', 'wait'].includes(g.phase)
+  )
+    return
+  if (g.used && g.kind === 'mole') g.secondClick = true
   if (!g.authority) {
     send('ABILITY', true)
     g.used = true
@@ -909,7 +1045,7 @@ function settle() {
   sync()
   if (g.mode === 'campaign') {
     if (!count(1)) return finish(0)
-    if (g.spent[0] >= g.map.ammo.length) return finish(1)
+    if (g.spent[0] >= g.map.ammo.length) return g.ownMap ? finish(1) : offer()
     turn(0)
   } else {
     const winner = !count(1 - g.side) ? g.side : !count(g.side) ? 1 - g.side : null
@@ -922,6 +1058,8 @@ function settle() {
 function finish(winner) {
   g.phase = 'end'
   drag = null
+  pointers.clear()
+  pinch = null
   view.fit(g)
   g.aim = null
   g.banner = ''
@@ -947,9 +1085,9 @@ function finish(winner) {
       : 0
     label('points', (win ? '★'.repeat(stars) + '☆'.repeat(3 - stars) + '  ·  ' : '') + total + ' очков')
     if (win && !g.ownMap) {
-      const old = progress[g.index] || {}
-      progress[g.index] = { score: Math.max(total, old.score || 0), stars: Math.max(stars, old.stars || 0) }
-      localStorage.setItem('fw-stars', JSON.stringify(progress))
+      const award = account.win(g.index, total, stars)
+      if (award || award === null)
+        $('points').textContent += award === null ? ' • Ошибка сохранения' : ' • Зерно +' + award
       totals()
       if (g.index === 19) {
         g.finalAt = performance.now() + 2300
@@ -960,7 +1098,7 @@ function finish(winner) {
   if (g.online) refreshLobby()
 }
 function tick() {
-  if (g.phase === 'end') return
+  if (g.phase === 'end' || g.phase === 'offer') return
   g.frame++
   if (g.authority) {
     const ended = world.step()
@@ -968,7 +1106,7 @@ function tick() {
     if (
       world.shot &&
       world.shot.hit !== null &&
-      ['drill', 'green', 'yellow'].includes(g.kind) &&
+      ['drill', 'pick', 'mole', 'green', 'yellow'].includes(g.kind) &&
       !g.used &&
       !g.lockedSkill
     ) {
@@ -1015,16 +1153,23 @@ function hud() {
     ? (g.ownMap ? '' : g.index + 1 + '  ·  ') + g.map.name + '    ★ ' + g.score
     : 'Синие  ' + count(0) + '    ·    ' + count(1) + '  Красные'
   label('score', title)
+  const boss = g.items.find((a) => a.k === 'regent') || (g.map.boss && g.items.find((a) => a.k === 'king'))
+  const life = Math.ceil(boss?.hp || 0),
+    max = boss?.maxHp || hp[boss?.k] || 1
   label(
     'bossHealth',
-    g.map.boss
-      ? (g.map.winter ? 'Ледяной Король  ' : 'Король  ') +
-          Math.ceil(g.items.find((a) => a.k === 'king')?.hp || 0) +
+    boss
+      ? (boss.k === 'regent' ? 'Гранёный царь' : g.map.winter ? 'Ледяной Король' : 'Король') +
+          '  ' +
+          life +
           ' / ' +
-          (g.map.winter ? winterPigs.king[1] : hp.king) +
+          max +
           ' HP'
       : '',
   )
+  if (boss)
+    $('bossHealth').style.background =
+      'linear-gradient(to right,#af274b ' + (life / max) * 100 + '%,#371732 0)'
   if (!camp)
     label(
       'wind',
@@ -1041,15 +1186,17 @@ function hud() {
     : g.phase === 'fly'
       ? g.lockedSkill
         ? 'Первое касание · способность недоступна'
-        : g.used
-          ? 'Способность использована'
-          : 'Клик  ·  ' + ability
+        : g.kind === 'mole' && g.items.some((a) => a.dig)
+          ? 'Нажми ещё раз • Вылететь вверх'
+          : g.used
+            ? 'Способность использована'
+            : 'Нажми  ·  ' + ability
       : g.phase === 'wait'
         ? 'Выстрел…'
         : camp && g.n === 1
           ? g.map.hint
           : (g.map.twoSided ? 'Стреляй в обе стороны' : 'Тяни ' + (g.side ? 'вправо' : 'влево')) +
-            '  ·  В полёте клик для способности «' +
+            '  ·  В полёте нажми для способности «' +
             ability +
             '»'
   label('hint', hint)
@@ -1067,18 +1214,33 @@ function theme() {
         ? g.map.winter
           ? 'blizzard'
           : 'boss'
-        : g.map.winter
-          ? 'polar'
-          : 'hills'
-  if (page === 'comic')
+        : g.map.theme === 'grotto'
+          ? 'cave'
+          : g.map.winter
+            ? 'polar'
+            : 'hills'
+  if (page === 'comic' && comicFrame.kind !== 'grotto')
     return comicFrame.kind === 'final' ? (comicFrame.n ? 'cave' : 'polar') : comicFrame.kind
-  if (page === 'soon') return 'cave'
+  if (comicFrame?.kind === 'grotto' || (page === 'levels' && $('panel').classList.contains('mineMap')))
+    return 'cave'
   if (page === 'levels') return $('panel').classList.contains('winterMap') ? 'polar' : 'hills'
   if (['workshop', 'edit', 'mine'].includes(page)) return 'studio'
   if (['local', 'lobby', 'online'].includes(page)) return 'duel'
   return 'menu'
 }
+let lastPresence
 function frame(t) {
+  const mode = g?.ownMap && g.mode === 'campaign' ? 'custom' : g?.mode || page,
+    level = mode === 'campaign' ? g.index + 1 : 0
+  if (lastPresence !== mode + level) {
+    lastPresence = mode + level
+    window.presence?.update(mode, level)
+  }
+  const inLevel = mode === 'campaign'
+  show('wallet', page === 'home' || page === 'locations' || inLevel)
+  $('wallet').classList.toggle('playing', inLevel)
+  label('wallet', balance())
+
   if (g?.finalAt && t >= g.finalAt) endStory()
   sound.update(theme())
   const dt = Math.max(0, Math.min(150, t - prev))
@@ -1099,11 +1261,13 @@ function frame(t) {
   } else {
     view.menu(
       t,
-      page === 'levels' && $('panel').classList.contains('winterMap')
-        ? 'polar'
-        : page === 'comic' && comicFrame.kind === 'hills'
-          ? 'hills'
-          : page,
+      comicFrame?.kind === 'grotto' || (page === 'levels' && $('panel').classList.contains('mineMap'))
+        ? 'grotto'
+        : page === 'levels' && $('panel').classList.contains('winterMap')
+          ? 'polar'
+          : page === 'comic' && comicFrame.kind === 'hills'
+            ? 'hills'
+            : page,
     )
     if (page === 'comic')
       drawComic(comicFrame.art, comicFrame.n, Math.max(0, t - comicFrame.start), comicFrame.kind)
@@ -1112,8 +1276,6 @@ function frame(t) {
   }
   requestAnimationFrame(frame)
 }
-const pointers = new Map()
-let pinch = null
 function zoomBy(factor) {
   if (!g) return
   view.manual = true
@@ -1126,7 +1288,7 @@ function zoomBy(factor) {
   view.clamp(g)
 }
 canvas.onpointerdown = (e) => {
-  if (!g || g.pendingMix || g.phase === 'end') return
+  if (!g || g.pendingMix || g.phase === 'end' || g.phase === 'offer') return
   const primary = e.button === 0 || e.pointerType === 'touch'
   if (!primary) return
   pointers.set(e.pointerId, { x: e.clientX, y: e.clientY })
@@ -1148,7 +1310,7 @@ canvas.onpointerdown = (e) => {
   }
   if (drag || pinch || pointers.size > 1) return
   const { clientX: x, clientY: y } = e
-  if (mine() && ['fly', 'wait'].includes(g.phase) && !g.used) return skill()
+  if (mine() && ['fly', 'wait'].includes(g.phase) && (!g.used || g.kind === 'mole')) return skill()
   const p = g.map.slings[g.side],
     a = view.screen(p.x, p.y)
   const reach = e.pointerType === 'touch' ? Math.max(64, 70 * view.z) : Math.max(38, 48 * view.z)

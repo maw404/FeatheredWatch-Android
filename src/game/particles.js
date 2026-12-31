@@ -1,4 +1,12 @@
+import { isPig } from './physics.js'
 const colors = {
+  pick: ['#efad43', '#b683ff'],
+  gem: ['#e4adff', '#ac62fe'],
+  jewel: ['#ecbaff', '#9447f1'],
+  hole: ['#aa5949', '#efb963'],
+  rise: ['#897698', '#deb68a'],
+  ore: ['#b8aaca', '#eaa147'],
+  mole: ['#eab16e', '#82523a'],
   fir: ['#986337', '#ffce9c'],
   drill: ['#ffc267', '#fff3b7'],
   ...Object.fromEntries(
@@ -48,9 +56,22 @@ export class Particles {
     })
   }
   emit({ x, y, k, hit, points, color, r }) {
-    const burst = ['powder', 'cryo', 'black', 'egg', 'tnt', 'barrel', 'fragment'].includes(k),
+    const burst = ['charge', 'powder', 'cryo', 'black', 'egg', 'tnt', 'barrel', 'fragment'].includes(k),
       palette = colors[color || k] || (burst ? ['#ff6421', '#ffde45'] : ['#b9ed57', '#5bb970'])
     const add = (p) => this.list.push({ x, y, t: 0, ...p })
+    if (k === 'jewel') add({ text: '+1 ◆', life: 71, gem: true })
+    if (isPig(k) && !hit)
+      for (let j = 0; j < 20; j++) {
+        const u = j * 2.4
+        add({
+          bubble: true,
+          color: j % 2 ? '#8ce64a' : '#d0fe68',
+          size: 5 + (j % 7),
+          life: 27 + j,
+          vx: Math.cos(u) * (3 + (j % 5)),
+          vy: -3 + Math.sin(u) * 5,
+        })
+      }
     for (let i = 0; i < (k === 'chips' ? 4 : hit ? 5 : k === 'powder' ? 132 : burst ? 52 : 17); i++) {
       const a = Math.random() * Math.PI * 2,
         v = (1 + Math.random() * 6) * (burst ? 2 : 1),
@@ -88,7 +109,7 @@ export class Particles {
         c.font = '1000 26px Arial'
         c.lineWidth = 5
         c.strokeStyle = '#362743'
-        c.fillStyle = '#ffed70'
+        c.fillStyle = p.gem ? '#f4c1ff' : '#ffed70'
         c.strokeText(p.text, p.x - 22, p.y - t * 96)
         c.fillText(p.text, p.x - 22, p.y - t * 96)
       } else if (p.ring) {
@@ -113,7 +134,19 @@ export class Particles {
         c.translate(p.x, p.y)
         c.rotate(p.t * 0.17)
         c.fillStyle = p.color
-        if (p.smoke) {
+        if (p.bubble) {
+          const r = p.size * (1 - t)
+          c.beginPath()
+          c.arc(0, 0, r, 0, 7)
+          c.fill()
+          c.strokeStyle = '#379941'
+          c.lineWidth = 1.3
+          c.stroke()
+          c.fillStyle = '#feffca'
+          c.beginPath()
+          c.arc(-r * 0.36, -r * 0.36, r * 0.24, 0, 7)
+          c.fill()
+        } else if (p.smoke) {
           c.globalAlpha *= 0.52
           c.beginPath()
           c.arc(0, 0, p.size + t * 32, 0, 7)

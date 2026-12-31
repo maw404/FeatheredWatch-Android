@@ -1,3 +1,4 @@
+import { tunnels, mineLevel } from './grotto.js'
 export const GROUND_Y = 650
 export const birds = ['red', 'yellow', 'blue', 'black', 'white', 'green', 'heavy', 'orange']
 export const birdSize = (k) =>
@@ -6,6 +7,8 @@ export const birdSize = (k) =>
     frostHeavy: 34,
     frostBlack: 26,
     drill: 21,
+    pick: 24,
+    mole: 21,
     red: 22,
     yellow: 22,
     blue: 16,
@@ -16,6 +19,8 @@ export const birdSize = (k) =>
     orange: 17,
   })[k] || 22
 export const skills = {
+  pick: ['Киркух', 'Пробой киркой'],
+  mole: ['Хорд', 'Нырок и выход'],
   frostRed: ['Морозный Рубин', 'Ледяная волна'],
   frostBlack: ['Морозный Графит', 'Измельчение'],
   frostHeavy: ['Морозный Гранит', 'Нырок и скольжение'],
@@ -228,6 +233,7 @@ export const levels = [
   ['Чёрные ворота', 'hgbw', 'Пробей внешний ярус и подорви погреб под Капралом.'],
   ['Багровый трон', 'hgowbb', 'Уничтожь гарнизон и короля. Под троном два пороховых заряда.'],
   ...winterLevels,
+  ...tunnels,
 ]
 export function layout(width, slings) {
   const items = []
@@ -246,6 +252,7 @@ export function layout(width, slings) {
   return { width, slings, items, box, pig, tnt, floor }
 }
 export function campaign(i) {
+  if (i >= 20) return mineLevel(i - 20, layout, GROUND_Y)
   if (i >= 10) return pass(i - 10)
   const boss = i === 9
   const a = layout(boss ? 2310 : 1660, [{ x: 196, y: 526 }])

@@ -1281,8 +1281,56 @@ input {
 .shelf .frost span {
   color: #126896;
 }
+#editor #centerSling {
+  width: 100%;
+  margin-top: 5px;
+}
+#editor.subterra #board {
+  background: linear-gradient(#3d3261, #836f95);
+}
+#wallet {
+  position: fixed;
+  left: 1.7vw;
+  top: calc(2.6vh + 3em);
+  color: #ffe798;
+  font-size: 0.73em;
+  pointer-events: none;
+  z-index: 3;
+}
+#wallet.playing {
+  top: calc(3vh + 5.2em);
+  z-index: 1;
+}
+#offer {
+  z-index: 5;
+}
+#offer p {
+  margin: 1em;
+}
+#offer button {
+  font-size: 0.84em;
+  margin: 0.4em;
+}
+#bossHealth {
+  font-size: 0.79em;
+}
+.gemFlight {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 4;
+  font-size: 1.75em;
+  color: #e3a5ff;
+  text-shadow:
+    0 0 0.45em #b633ff,
+    0 0.09em #5e2585;
+  pointer-events: none;
+}
+#targets button {
+  font-size: 0.92em;
+}
 
-/* === Мобильная адаптация (Android / Touch / Safe Area) === */
+/* === Мобильная адаптация 1.6.0 (Android / Touch / Safe Area) === */
 html,
 body {
   overscroll-behavior: none;
@@ -1310,6 +1358,13 @@ body {
 #steam {
   left: max(1.7vw, env(safe-area-inset-left, 0px));
   top: max(2.2vh, env(safe-area-inset-top, 0px));
+}
+#wallet {
+  left: max(1.7vw, env(safe-area-inset-left, 0px));
+  top: calc(max(2.2vh, env(safe-area-inset-top, 0px)) + 3.1em);
+}
+#wallet.playing {
+  top: calc(max(2.2vh, env(safe-area-inset-top, 0px)) + 4.4em);
 }
 #sound {
   right: max(1.7vw, env(safe-area-inset-right, 0px));
@@ -1354,11 +1409,27 @@ body {
     gap: 0.42em;
   }
   #score {
-    max-width: 30vw;
+    max-width: 28vw;
+  }
+  #bossHealth {
+    max-width: 24vw;
   }
   #hint {
     max-width: 48vw;
     font-size: 0.85em;
+  }
+  #wallet {
+    font-size: 0.72em;
+    padding: 0.35em 0.75em;
+  }
+  #wallet.playing {
+    top: calc(max(2.2vh, env(safe-area-inset-top, 0px)) + 3.85em);
+  }
+  #offer .card {
+    padding: 0.95em 1.2em;
+  }
+  #offer button {
+    padding: 0.55em 0.95em;
   }
   #editor {
     grid-template-columns: clamp(134px, 21vw, 185px) minmax(0, 1fr) clamp(136px, 21vw, 188px);

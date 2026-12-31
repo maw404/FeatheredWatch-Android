@@ -1,3 +1,4 @@
+import { rocks } from './grotto.js'
 import { birds, GROUND_Y, birdSize } from './levels.js'
 import { RADIUS, air, hp, isPig, dots, SPEED } from './physics.js'
 const ink = '#1c120c',
@@ -37,6 +38,8 @@ function grad(y, z, ...colors) {
   return g
 }
 const tint = {
+  pick: ['#b68dff', '#642c9a', '#2e1a56'],
+  mole: ['#64959b', '#244655', '#152738'],
   frostRed: ['#7ef3ff', '#207ef3', '#132eac'],
   frostHeavy: ['#edffff', '#7adcf6', '#3871bb'],
   frostBlack: ['#fff', '#e7f7ff', '#76a8cd'],
@@ -654,6 +657,7 @@ export function drawComic(canvas, n, t, kind = 'polar') {
   try {
     c.scale(canvas.width / 1200, canvas.height / 500)
     c.lineJoin = c.lineCap = 'round'
+    if (kind === 'grotto') return tunnelComic(n, t)
     if (kind === 'hills') return greenScene(n, t)
     if (kind === 'final') return lastScene(n, t)
     const progress = Math.min(1, t / 1250)
@@ -734,6 +738,7 @@ export function drawComic(canvas, n, t, kind = 'polar') {
 
 function bird(k, x, y, r, dir = 1, rot = 0, angry = false, pose = {}) {
   const { time = 0, stretch = 0, flight = false, fuse = 0, waiting = false, balloon = false } = pose
+  if (k === 'pick' || k === 'mole') return digger(k, x, y, r, dir, rot, pose, angry)
   if (k === 'drill') return pecker(x, y, r, dir, rot, pose, angry)
   const style = k
   k = { frostRed: 'red', frostHeavy: 'heavy', frostBlack: 'black' }[style] || k
@@ -935,10 +940,15 @@ export function portrait(canvas, k, t = 0) {
   c.restore()
   c = prev
 }
-function pig(a) {
+function pig(a, t = 0, last = -1000) {
+  const ratio = (a.hp ?? hp[a.k]) / (a.maxHp || hp[a.k]),
+    hurt = ratio <= 0.65,
+    bad = ratio <= 0.3,
+    shock = Math.max(0, 1 - (t - last) / 240)
   c.save()
   c.translate(a.x, a.y)
-  c.rotate(a.angle || 0)
+  c.rotate((a.angle || 0) + (bad ? 0.18 : 0) + shock * 0.35 * Math.sin(t * 0.07))
+  c.scale(1 + shock * 0.12, 1 - shock * 0.13)
   c.scale(a.r / 24, a.r / 24)
   const skin = grad(-22, 26, '#ebfa78', '#95d847', '#36a065')
   for (const s of [-1, 1]) {
@@ -951,7 +961,7 @@ function pig(a) {
     oval(15, 8, 4, 2, '#ffc381')
   }
   for (const s of [-1, 1]) {
-    if (a.blink) {
+    if (a.blink || shock > 0.54 || (bad && s === 1)) {
       poly([7 * s, -4, 16 * s, -4], null, ink, 2.5)
       continue
     }
@@ -997,6 +1007,20 @@ function pig(a) {
       oval(d * 10 - 2, -7, 3, 2, 'white')
     }
   } else if (a.winter) winterHat(a.k)
+  else mineHat(a.k)
+  if (hurt) {
+    oval(-14, 4, 6, 3, '#743775ac')
+    poly([-20, 7, -16, 11, -11, 8], null, '#81343a', 1.8)
+    poly([-11, -23, -7, -18, -10, -15, -5, -11], null, '#3b1a37', 1.9)
+  }
+  if (bad) {
+    box(10, 6, 12, 6, 2, '#ffecb8', ink, 1.3)
+    poly([15, 6, 15, 12], null, '#bc9262', 2)
+    for (let i = 0; i < 3; i++) {
+      const f = t * 0.006 + (i * tau) / 3
+      crystal(Math.cos(f) * 22, -34 + Math.sin(f) * 6, 4, '#ffe765', 1.6)
+    }
+  }
   c.restore()
 }
 function block(a) {
@@ -1004,6 +1028,11 @@ function block(a) {
   c.save()
   c.translate(a.x, a.y)
   c.rotate(a.angle || 0)
+  if (Object.hasOwn(rocks, k) || a.facet) {
+    miningBlock(a)
+    c.restore()
+    return
+  }
   if (a.slope || a.triangle || (a.r && !['boulder', 'ice', 'snowball'].includes(k))) {
     const col =
       {
@@ -1467,7 +1496,7 @@ export class Renderer {
   }
   menu(t, page = 'home') {
     const { w, h } = this
-    if (page === 'soon') return cave(w, h, t, false)
+    if (page === 'grotto') return grottoScene(w, h, t)
     const winter = page === 'polar' || page === 'comic'
     scenery(w, h, t, 0, page === 'locations')
     if (winter) {
@@ -1567,17 +1596,24 @@ export class Renderer {
         this.ty = Math.min(GROUND_Y, b.y + (h * 0.53) / this.tz)
       }
     }
+    if (g.items.some((a) => a.dig)) {
+      this.manual = false
+      this.ty = GROUND_Y + 38
+      this.tz = Math.min(this.tz, h / 666)
+    }
     this.clamp(g)
     const f = 1 - Math.pow(0.86, dt)
     for (const k of ['x', 'y', 'z']) this[k] += (this['t' + k] - this[k]) * f
-    if (g.map.winter) glacier(w, h, t, this.x, g.map.boss)
+    if (g.map.theme === 'grotto') grottoScene(w, h, t, this.x, g.map.boss)
+    else if (g.map.winter) glacier(w, h, t, this.x, g.map.boss)
     else if (g.map.boss) storm(w, h, t, this.x)
     else scenery(w, h, t, this.x)
     c.save()
     c.translate(w / 2, h * 0.815)
     c.scale(this.z, this.z)
     c.translate(-this.x, -this.y)
-    if (g.map.winter) {
+    if (g.map.theme === 'grotto') underground(g.map.width)
+    else if (g.map.winter) {
       lake(g.map.width)
       for (const [l, r] of g.map.gaps || []) {
         const y = GROUND_Y
@@ -1591,6 +1627,17 @@ export class Renderer {
       }
     } else if (g.map.boss) basalt(g.map.width)
     else ground(g.map.width)
+    for (const a of g.map.items)
+      if (a.k === 'cart') {
+        const y = a.y + 30
+        for (let x = a.x - 370; x < a.x + 370; x += 32) box(x, y, 16, 10, 2, '#bb6d49', ink)
+        box(a.x - 380, y - 1, 760, 5, 1, '#bccddd', ink)
+      }
+    for (const x of g.holes) {
+      oval(x, GROUND_Y, 37, 11, '#18112d', '#9c6a51', 5)
+      for (let n = 0; n < 6; n++)
+        oval(x - 26 + 10 * n, GROUND_Y + 7 + 3 * Math.sin(n), 6, 4, '#d58f60', ink, 1.2)
+    }
     for (const [i, p] of g.map.slings.entries()) {
       const d = g.map.twoSided ? dir : i ? -1 : 1,
         { x, y } = p
@@ -1711,8 +1758,12 @@ export class Renderer {
             fuse: a.fuse,
           },
         )
-      } else if (isPig(a.k)) pig(a)
-      else block(a)
+      } else if (isPig(a.k)) {
+        g.health ??= new Map()
+        if (a.hp < g.health.get(a.id)) g.pain.set(a.id, t)
+        g.health.set(a.id, a.hp)
+        pig(a, t, g.pain.get(a.id))
+      } else block(a)
     }
     g.particles.draw(c, dt)
     c.restore()
@@ -1727,7 +1778,7 @@ export function paint(ctx, items) {
     for (const a of items) {
       if (isPig(a.k)) pig(a)
       else if (!a.bird) block(a)
-      else if (birds.includes(a.k))
+      else if (Object.hasOwn(tint, a.k))
         bird(a.k, a.x, a.y, a.r, 1, a.angle || 0, false, { balloon: a.k === 'orange' && a.r > 30 })
       else oval(a.x, a.y, a.r, a.r, '#ffab33', ink, 2)
     }
@@ -1741,7 +1792,7 @@ export function preview(map) {
   el.height = 234
   const ctx = el.getContext('2d'),
     full = map.width !== 2460
-  ctx.fillStyle = map.winter ? '#437bb0' : '#89def8'
+  ctx.fillStyle = map.theme === 'grotto' ? '#39265e' : map.winter ? '#437bb0' : '#89def8'
   ctx.fillRect(0, 0, 640, 234)
   ctx.fillStyle = map.winter ? '#cbf8ff' : '#61b576'
   ctx.fillRect(0, 212, 640, 22)
@@ -1757,4 +1808,272 @@ export function preview(map) {
   paint(ctx, side)
   el.className = 'thumbnail'
   return el
+}
+
+// Шахтёрская лампа, чешуйки самоцветов и две птицы грота.
+function lamp(x, y, r) {
+  oval(x, y, r, r, '#665368', ink, 2)
+  oval(x, y, r * 0.72, r * 0.72, '#ffb83c', ink, 1)
+  halo(x, y, r * 3.1, '#ffd957ab')
+  oval(x - 1, y - 1, r * 0.48, r * 0.48, '#fffed8')
+}
+function cut(x, y, w, h, turquoise = false) {
+  poly([x - w, y, x, y - h, x + w, y, x, y + h], turquoise ? '#49efdc' : '#c890ff', '#281747', 1.8)
+  poly([x, y + h, x - w, y, x, y - h], turquoise ? '#148893' : '#7737c4')
+  poly([x, y - h, x + w, y, x, y - h * 0.33, x - w, y], '#ffffffa6')
+}
+function digger(k, x, y, r, d, rot, pose, angry) {
+  const pick = k === 'pick',
+    t = pose.time || 0,
+    bob = Math.sin(0.004 * t) * 0.03,
+    blink = t % 3400 > 3290
+  c.save()
+  c.translate(x, y)
+  c.rotate(rot)
+  c.scale(((r * d) / 32) * (1 - bob + 0.17 * (pose.stretch || 0)), (r / 32) * (1 + bob))
+  poly([-22, -9, -46, -22, -40, -6, -49, -4, -27, 9], pick ? '#8f61dc' : '#567276', ink, 3)
+  oval(0, 0, pick ? 32 : 34, pick ? 31 : 28, grad(-30, 30, ...tint[k]), ink, 3)
+  oval(6, 15, 21, 13, pick ? '#aa7cdf' : '#ffce98', ink, 1.8)
+  if (pick) {
+    curve('M-29 -14Q-31 -43 -6 -44Q19 -46 26 -18Z', grad(-43, -14, '#fff18b', '#ff9814'), ink, 3)
+    box(-7, -44, 8, 24, 4, '#dc7415', ink, 1.7)
+    box(-33, -23, 67, 10, 5, '#ffc434', ink, 3)
+    lamp(14, -27, 10)
+  } else {
+    curve('M-23 -20Q-21 -31 -10 -27L-17 -38Q-3 -37 2 -29Q11 -34 17 -31L9 -21Z', '#477280')
+    curve('M-32 -11Q-19 -25 25 -14L24 0Q-16 -9 -31 4Z', '#ac5325')
+    box(-9, -16, 39, 22, 10, '#ee9627', ink, 2.4)
+  }
+  for (const i of [1, 17]) {
+    oval(i, -4, pick ? 8 : 9, blink ? 1 : 9, pick ? '#fffadf' : '#88eff0', ink, 2)
+    if (!blink) {
+      oval(i + 2, -3, 3.8, 5, ink)
+      oval(i + 3, -5, 1.6, 1.6, 'white')
+    }
+    if (angry || pick) poly([i - 7, i === 1 ? -14 : -9, i + 6, i === 1 ? -9 : -14], null, ink, 3.5)
+  }
+  if (pick) {
+    poly([10, 8, 19, 1, 39, 9, 20, 16], '#ffb023', ink, 2.5)
+    poly([12, 8, 32, 9], null, ink, 1.5)
+    c.save()
+    c.translate(-12, 11)
+    c.rotate(pose.drilling ? 0.92 + 0.48 * Math.sin(t * 0.06) : -0.24)
+    box(-4, -31, 8, 53, 3, '#c97939', ink, 2)
+    curve('M-25 -18Q-19 -41 11 -37L23 -26L8 -29Q-11 -29 -25 -18Z', '#a0e7f6', ink, 2.3)
+    c.restore()
+    oval(-16, 9, 12, 10, '#583595', ink, 2)
+  } else {
+    oval(21, 8, 15, 10, '#ffd4ad', ink, 2)
+    oval(31, 5, 7, 5, '#ed7570', ink, 2)
+    oval(-18, 10, 13, 12, '#ba6953', ink, 2.4)
+    for (let i = 0; i < 3; i++)
+      poly([-19 + 6 * i, 13, -13 + 6 * i, 11, -8 + 6 * i, 25 - i * 2], '#fff4cf', ink, 1.7)
+  }
+  c.restore()
+}
+function mineHat(k) {
+  switch (k) {
+    case 'lamp':
+    case 'driver':
+      oval(0, -19, 21, 10, k === 'lamp' ? '#ffbf35' : '#16a6b0', ink, 2)
+      box(-23, -19, 46, 6, 3, k === 'lamp' ? '#ea7f18' : '#91f7eb', ink, 2)
+      if (k === 'lamp') lamp(0, -23, 7)
+      else {
+        box(-7, -26, 14, 9, 2, '#17415a', ink)
+        poly([-4, -23, 0, -20, 4, -23], null, '#ffda79', 1.7)
+        curve('M0 13Q-9 10 -16 19Q-3 21 0 16Q5 21 16 19Q10 10 0 13', '#394456')
+      }
+      break
+    case 'shell':
+      for (const d of [-1, 1]) {
+        cut(17 * d, -17, 9, 15)
+        cut(21 * d, 9, 6, 12, true)
+      }
+      cut(0, -19, 11, 15)
+      break
+    case 'fusePig':
+      box(-20, -26, 40, 12, 4, '#e74442', ink)
+      box(-5, -28, 10, 17, 2, '#5d4352', ink)
+      poly([0, -26, 3, -34, 11, -37], null, ink, 3)
+      lamp(11, -37, 4)
+      for (const d of [-1, 1]) oval(d * 11, -5, 9, 9, '#ffd52a77', ink, 2)
+      break
+    case 'pip':
+      for (const d of [-1, 1]) poly([15 * d, -14, 31 * d, -24, 24 * d, -3], '#a773e6', ink, 2)
+      cut(0, -16, 5, 8, true)
+      break
+    case 'chief':
+      curve('M-23 -6Q-30 -32 0 -29Q27 -30 24 -7L7 -13L0 0L-8 -13Z', '#717489')
+      cut(0, -20, 5, 10, true)
+      for (const d of [-1, 1]) box(19 * d - 5, 0, 10, 19, 3, '#635a75', ink)
+      break
+    case 'titan':
+      for (const d of [-1, 1]) {
+        curve(
+          'M' + d * 10 + ' 16q' + d * 8 + ' -1 ' + d * 11 + ' -14q' + d * 5 + ' 23 ' + -d * 11 + ' 14',
+          '#fff1be',
+        )
+        poly([d * 4, -9, d * 17, -16], null, ink, 5)
+      }
+      box(-14, -25, 28, 8, 4, '#56495a', ink)
+      break
+    case 'regent':
+      poly([-19, 10, -33, 14, -23, 26, 0, 30, 23, 26, 33, 14, 19, 10, 0, 21], '#651688', ink, 2)
+      poly([-19, -13, -24, -34, -10, -24, 0, -42, 10, -24, 24, -34, 19, -13], '#ffbf32', ink, 2)
+      box(-21, -20, 42, 7, 3, '#ffd06a', ink)
+      cut(0, -22, 7, 11, true)
+      cut(0, 24, 6, 7)
+      for (const d of [-1, 1]) poly([d * 4, -7, d * 18, -13], null, ink, 4)
+  }
+}
+function miningBlock(a) {
+  const { w, h, k, r } = a
+  if (k === 'cart') {
+    box(-48, -29, 96, 10, 3, '#ffd072', ink, 3)
+    poly([-46, -20, 46, -20, 36, 15, -36, 15], grad(-20, 16, '#a1a0b7', '#524c6a'), ink, 3)
+    for (const d of [-1, 1]) {
+      oval(28 * d, 19, 11, 11, '#443451', ink, 3)
+      oval(28 * d, 19, 5, 5, '#c2cedb', ink)
+      oval(31 * d, -10, 3, 3, '#dfd5d9', ink)
+    }
+    cut(0, -4, 12, 14)
+    return
+  }
+  if (k === 'fang') {
+    poly([-16, -22, 16, -22, 0, 44], '#7a629b', ink, 2.5)
+    poly([10, -19, -2, -18, 0, 38], '#dbd6fd')
+    return
+  }
+  if (k === 'charge') {
+    box(-22, -24, 44, 48, 6, '#ef4e60', ink, 3)
+    for (const x of [-14, 0, 14]) box(x - 5, -22, 10, 44, 5, '#be1e48', ink, 1)
+    box(-22, -10, 44, 20, 3, '#5a284b', ink)
+    cut(0, 0, 9, 14)
+    return
+  }
+  if (k === 'stop') {
+    box(-12, -23, 24, 46, 2, '#f99e37', ink, 2)
+    for (let i = -9; i < 23; i += 14) poly([-9, i, 9, i - 10], null, ink, 5)
+    return
+  }
+  const x = r || w / 2,
+    y = r || h / 2
+  const [hi, lo] = {
+    mono: ['#655884', '#1d1938'],
+    prism: ['#61fff7', '#108895'],
+    ore: ['#847590', '#3d334d'],
+    gem: ['#e69bff', '#6f24cf'],
+  }[k] || ['#a6ebff', '#378cc9']
+  const color = grad(-y, y, hi, lo)
+  if (r) oval(0, 0, r, r, color, ink, 2.6)
+  else if (a.facet) poly([0, -y, x, 0, 0, y, -x, 0], color, ink, 2.5)
+  else if (a.triangle) poly([-x, h / 3, 0, (-2 * h) / 3, x, h / 3], color, ink, 2.5)
+  else if (a.slope)
+    poly(
+      [(-a.slope * w) / 3, h / 3, (2 * a.slope * w) / 3, h / 3, (-a.slope * w) / 3, (-2 * h) / 3],
+      color,
+      ink,
+      2.5,
+    )
+  else box(-x, -y, w, h, 4, color, ink, 2.8)
+  c.save()
+  c.clip()
+  if (k === 'mono') {
+    for (let i = -x - y; i < x + y; i += 25) poly([i, -y, i + y * 2, y], null, '#2c214a', 9)
+    box(4 - x, 4 - y, 2 * x - 8, 2 * y - 8, 2, null, '#ad9abb', 2)
+    cut(0, 0, Math.min(x * 0.7, 15), Math.min(y * 0.75, 20), true)
+  } else if (k === 'prism') {
+    for (let i = -x; i < x; i += 17) poly([i - 6, 5, i, -4, i + 6, 5], null, '#feffef', 4)
+  } else {
+    for (let i = -x; i < x; i += 34) poly([i, -y, i + 20, y, i + 33, -y], '#fff3ff32')
+    for (let j = 0; j < 2 * y; j += 36)
+      for (let i = 0; i < 2 * x; i += 42) {
+        if (k === 'ore')
+          poly(
+            [i - x + 8, j - y + 14, i - x + 15, j - y + 6, i - x + 29, j - y + 8, i - x + 25, j - y + 17],
+            '#f6b454',
+            '#38223c',
+            1.7,
+          )
+        else cut(i - x + 14, j - y + 13, 7, 11)
+      }
+    if (a.facet) cut(0, 0, x * 0.74, y * 0.74)
+  }
+  if (a.hp < hp[k] * 0.62) poly([-x, -y, 4, 0, -4, 5, x, y], null, ink, 2.4)
+  c.restore()
+}
+function grottoScene(w, h, t, cam = 0, boss = false) {
+  cave(w, h, t, false)
+  const size = h / 700
+  c.save()
+  c.scale(size, size)
+  for (let i = -2; i < w / size / 157 + 3; i++) {
+    const x = i * 157 - ((cam * 0.16) % 157),
+      y = 440 + Math.sin(i * 17) * 97
+    const tall = 36 + 24 * Math.sin(i * 19)
+    poly([x - 51, 0, x + 50, 0, x + 12, tall * 2, x, tall * 3, x - 22, tall], '#18152f')
+    poly([x + 50, 0, x + 12, tall * 2, x, tall * 3, x + 4, tall], '#604174')
+    halo(x, y, 102, boss ? '#cf49ad66' : '#30fbe26b')
+    for (let j = 0; j < 3; j++) {
+      c.save()
+      c.translate(x + 19 * j, y - j * 13)
+      c.rotate(j * 0.45 - 0.5)
+      cut(0, 0, 10, 36 + j * 7, true)
+      c.restore()
+    }
+  }
+  for (let i = 0; i < 70; i++) {
+    const x = (i * 93.71 + t * 0.006) % (w / size),
+      y = (i * 129 + t * 0.014) % 700
+    oval(x, y, 1.5, 1.5, i % 2 ? '#74ffef' : '#ffc4ff')
+  }
+  c.restore()
+  const shade = grad(0, h, '#160d2d00', '#160d2d55', '#160d2d9a')
+  box(0, 0, w, h, 0, shade)
+}
+function underground(width) {
+  const y = GROUND_Y
+  box(-2000, y, width + 4000, 1600, 0, grad(y, y + 175, '#46345d', '#201832', '#0f1025'))
+  for (let x = -600; x < width + 600; x += 74) {
+    poly([x, y, x + 72, y, x + 51, y + 19, x + 12, y + 15], '#76648e', '#1e172c', 2)
+    poly([x + 4, y + 1, x + 66, y + 1], null, '#aefafa', 3)
+    if (x % 3 === 0) cut(x + 22, y + 95, 9, 17)
+  }
+}
+function tunnelComic(n, t) {
+  if (n === 0) return cave(1200, 500, t, 'tease')
+  grottoScene(1200, 500, t, t * 0.05)
+  const p = Math.min(1, t / 2100),
+    walk = n === 3 ? 230 * p : 0
+  oval(600, 524, 840, 135, '#281938', '#706197', 6)
+  if (n === 1) {
+    halo(635, 231, 324, '#ffd26f75')
+    bird('pick', 605, 267, 149, -1, Math.sin(t * 0.004) * 0.04, false, { time: t })
+    bird('red', 230, 395, 76, 1, 0, false, { time: t })
+    bird('blue', 931, 405, 56, -1, 0, false, { time: t })
+  } else {
+    if (n === 2) {
+      poly([300, 66, 735, 40, 759, 253, 319, 279], '#ffebb5', '#4a2741', 7)
+      poly([354, 221, 447, 126, 559, 205, 698, 96], null, '#985633', 9)
+      cut(698, 96, 21, 33)
+      cut(354, 221, 14, 20, true)
+      bird('mole', 301, 373, 63, 1, 0, false, { time: t })
+    } else {
+      poly([784, 406, 784, 194, 872, 85, 1037, 80, 1138, 201, 1138, 406], '#130c29', '#7961a0', 14)
+      halo(970, 269, 153, '#6ff6ef80')
+    }
+    ;['heavy', 'black', 'red', 'blue', 'pick'].forEach((k, i) => {
+      const r = birdSize(k) * (i === 4 ? 3.5 : 2.08)
+      bird(
+        k,
+        (n === 2 ? 455 : 112) + i * 153 + walk,
+        415 - r - 11 * Math.abs(Math.sin(t * 0.006 + i)),
+        r,
+        i === 4 && n === 2 ? -1 : 1,
+        0,
+        false,
+        { time: t },
+      )
+    })
+  }
 }

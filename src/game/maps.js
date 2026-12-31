@@ -1,6 +1,8 @@
+import { miners, rocks } from './grotto.js'
 import { skills, birds, GROUND_Y } from './levels.js'
 export const LIMIT = 250
 export const materials = {
+  ...Object.fromEntries(['ore', 'gem', 'mono', 'prism'].map((k) => [k, rocks[k][0]])),
   fir: 'Тёмная ель',
   snowStone: 'Снежный камень',
   thick: 'Толстый лёд',
@@ -14,6 +16,11 @@ export const materials = {
   rubber: 'Резина',
 }
 export const specials = {
+  ...Object.fromEntries(
+    Object.entries({ ...miners, ...rocks })
+      .filter(([k]) => !materials[k])
+      .map(([k, a]) => [k, a[0]]),
+  ),
   builder: 'Строитель',
   brute: 'Громила',
   sapper: 'Подрывник',
@@ -34,6 +41,10 @@ export const specials = {
   boulder: 'Валун',
 }
 export const forms = {
+  wedge: [100, 90],
+  pillar: [44, 218],
+  slab: [220, 52],
+  vein: [66, 100],
   short: [80, 20],
   shortV: [20, 80],
   midV: [20, 140],
@@ -52,6 +63,11 @@ export const forms = {
   long: [240, 20],
 }
 const parts = {
+  ...Object.fromEntries(Object.entries(miners).map(([k, a]) => [k, { r: a[3] }])),
+  cart: { w: 96, h: 60 },
+  stop: { w: 24, h: 46 },
+  fang: { w: 32, h: 66, hanging: true },
+  charge: { w: 44, h: 48 },
   builder: { r: 20 },
   brute: { r: 28 },
   sapper: { r: 20 },
@@ -90,12 +106,14 @@ export function pieces(a) {
     [50, 10, 20, 100],
   ].map(([u, v, w, h]) => ({ k, x: x + c * u - s * v, y: y + s * u + c * v, w, h, angle, winter }))
 }
-export const zones = { single: [510, 1630], left: [30, 520], right: [1940, 2430] }
+export const zones = { center: [30, 1630], single: [510, 1630], left: [30, 520], right: [1940, 2430] }
 export function blank(type = 'single') {
   return {
     v: 2,
     type,
     winter: false,
+    center: false,
+    theme: 'grass',
     name: type === 'single' ? 'Новая крепость' : 'Новая арена',
     mirror: type === 'duel',
     ammo: [...birds],
@@ -114,7 +132,8 @@ export function shape({ k, f, x, y, a = 0 }) {
       angle,
       ...parts[k],
       winter,
-      ...(['minion', 'pig', 'guard', 'king', 'builder', 'brute', 'sapper'].includes(k)
+      ...(Object.hasOwn(miners, k) ||
+      ['minion', 'pig', 'guard', 'king', 'builder', 'brute', 'sapper'].includes(k)
         ? { team: x < 530 ? 0 : 1 }
         : {}),
     }
@@ -131,37 +150,45 @@ export function shape({ k, f, x, y, a = 0 }) {
     winter,
     ...(f === 'arch' ? { arch: true } : {}),
     ...(f === 'slopeL' || f === 'slopeR' ? { slope: f === 'slopeL' ? 1 : -1 } : {}),
-    ...(f === 'roof' ? { triangle: true } : {}),
+    ...(f === 'vein' ? { facet: true } : {}),
+    ...(f === 'wedge' || f === 'roof' ? { triangle: true } : {}),
   }
 }
 export function bounds(item) {
   const { w, h, r, triangle, angle, slope, k } = shape(item)
   if (r) return [-r, -r, r, r]
   const points =
-    k === 'icicle'
+    item.f === 'vein'
       ? [
-          [-w / 2, -h / 3],
-          [w / 2, -h / 3],
-          [0, (2 * h) / 3],
+          [0, -h / 2],
+          [w / 2, 0],
+          [0, h / 2],
+          [-w / 2, 0],
         ]
-      : slope
+      : k === 'fang' || k === 'icicle'
         ? [
-            [(-slope * w) / 3, h / 3],
-            [(2 * slope * w) / 3, h / 3],
-            [(-slope * w) / 3, (-2 * h) / 3],
+            [-w / 2, -h / 3],
+            [w / 2, -h / 3],
+            [0, (2 * h) / 3],
           ]
-        : triangle
+        : slope
           ? [
-              [-w / 2, h / 3],
-              [0, (-h * 2) / 3],
-              [w / 2, h / 3],
+              [(-slope * w) / 3, h / 3],
+              [(2 * slope * w) / 3, h / 3],
+              [(-slope * w) / 3, (-2 * h) / 3],
             ]
-          : [
-              [-w / 2, -h / 2],
-              [w / 2, -h / 2],
-              [w / 2, h / 2],
-              [-w / 2, h / 2],
-            ]
+          : triangle
+            ? [
+                [-w / 2, h / 3],
+                [0, (-h * 2) / 3],
+                [w / 2, h / 3],
+              ]
+            : [
+                [-w / 2, -h / 2],
+                [w / 2, -h / 2],
+                [w / 2, h / 2],
+                [-w / 2, h / 2],
+              ]
   const c = Math.cos(angle),
     s = Math.sin(angle),
     xx = points.map(([x, y]) => x * c - y * s),
@@ -188,6 +215,8 @@ export function custom(m) {
   })
   return {
     winter: !!m.winter,
+    theme: m.theme,
+    twoSided: !duel && !!m.center,
     asymmetric: duel && !m.mirror,
     width: duel ? 2460 : 1660,
     slings: duel
@@ -195,7 +224,7 @@ export function custom(m) {
           { x: 590, y: 518 },
           { x: 1870, y: 518 },
         ]
-      : [{ x: 196, y: 526 }],
+      : [{ x: m.center ? 830 : 196, y: 526 }],
     items,
     name: m.name,
     ammo: m.ammo,
@@ -206,7 +235,9 @@ export function custom(m) {
         ' объектов · ' +
         m.ammo.length +
         ' птиц'
-      : 'Пользовательская карта · Потяни птицу влево и отпусти.',
+      : m.center
+        ? 'Можно стрелять в обе стороны'
+        : 'Пользовательская карта · Потяни птицу влево и отпусти.',
   }
 }
 // В сеть и в симулятор попадают только известные поля, размеры и массы задаёт игра.
@@ -239,7 +270,9 @@ export function validate(raw, play = true) {
   const m = {
     v: 2,
     type: raw.type,
-    winter: raw.winter === true,
+    center: raw.type === 'single' && raw.center === true,
+    theme: raw.theme === 'grotto' ? 'grotto' : raw.winter === true ? 'ice' : 'grass',
+    winter: raw.theme !== 'grotto' && raw.winter === true,
     name: raw.name.trim(),
     mirror: raw.mirror,
     ammo: raw.ammo.slice(),
@@ -258,9 +291,13 @@ export function validate(raw, play = true) {
       fail('Проверь координаты и поворот.')
     const j = { k: i.k, f: Object.hasOwn(parts, materialOf(i.k)) ? 'unit' : i.f, x: i.x, y: i.y, a: i.a }
     const [l, t, r, b] = bounds(j),
-      [lo, hi] = zones[m.type === 'single' ? 'single' : !m.mirror && j.x > 1230 ? 'right' : 'left']
+      [lo, hi] =
+        zones[
+          m.center ? 'center' : m.type === 'single' ? 'single' : !m.mirror && j.x > 1230 ? 'right' : 'left'
+        ]
     if (j.x + l < lo - 0.01 || j.x + r > hi + 0.01 || j.y + t < 40 - 0.01 || j.y + b > GROUND_Y + 0.01)
       fail('Объект за пределами зоны строительства.')
+    if (m.center && j.x + l < 920 && j.x + r > 740) fail('Освободи центр для рогатки.')
     m.items.push(j)
   }
   const bases =

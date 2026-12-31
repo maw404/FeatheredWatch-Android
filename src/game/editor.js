@@ -1,5 +1,5 @@
 import { skills, GROUND_Y as Y } from './levels.js'
-import { weight, density, World, STEP } from './physics.js'
+import { isPig, weight, density, World, STEP } from './physics.js'
 import { paint, preview, portrait } from './renderer.js'
 import {
   materials,
@@ -27,6 +27,24 @@ const birds = Object.keys(skills)
 const base = () =>
   map.type === 'single' ? map.items : map.items.filter((i) => i.x < 1230 === (zone === 'left'))
 const swatches = {
+  lamp: '#ffbe39',
+  shell: '#a74aed',
+  fusePig: '#dd3640',
+  pip: '#8fd946',
+  chief: '#696785',
+  driver: '#26bdaf',
+  titan: '#6b963b',
+  regent: '#ffe17a',
+  cart: '#8d8ca7',
+  ore: '#af825a',
+  mono: '#403867',
+  gem: '#bc59ea',
+  prism: '#57e1d7',
+  charge: '#dd225b',
+  stop: '#f2a22c',
+  fang: '#baa2d5',
+  pick: '#853dc8',
+  mole: '#275c6a',
   fir: '#a65a33',
   snowStone: '#b4c2de',
   snow: '#fff',
@@ -71,6 +89,10 @@ export function editorAudio(engine) {
 }
 const note = (s) => ($('edNote').textContent = s)
 const formNames = {
+  wedge: 'Клин',
+  pillar: 'Колонна',
+  slab: 'Плита',
+  vein: 'Кристалл',
   long: 'Длинная ↔',
   longV: 'Длинная ↕',
   bar: 'Средняя ↔',
@@ -104,8 +126,8 @@ let map,
   grid = true,
   elapsed = 0
 const set = (id, fn) => ($(id).onclick = fn)
-const help = 'Выбери деталь и нажми на поле или перетащи её. ПКМ удаляет, R поворачивает, Ctrl+Z отменяет.'
-const current = () => (map.type === 'single' ? 'single' : zone)
+const help = 'Выбери деталь и нажми на поле или перетащи её. Для удаления используй Ластик.'
+const current = () => (map.center ? 'center' : map.type === 'single' ? 'single' : zone)
 function ok(fn) {
   try {
     return fn()
@@ -150,7 +172,10 @@ function replace(name, value) {
   $(name).textContent = value
 }
 function refresh() {
-  $('theme').value = map.winter ? 'ice' : 'grass'
+  $('centerSling').hidden = map.type !== 'single'
+  $('centerSling').value = map.center ? 'center' : 'left'
+  root.classList.toggle('subterra', map.theme === 'grotto')
+  $('theme').value = map.theme === 'grotto' ? 'grotto' : map.winter ? 'ice' : 'grass'
   root.classList.toggle('polar', map.winter)
   $('edName').value = map.name
   $('mirror').checked = map.mirror
@@ -194,7 +219,19 @@ function choose(key) {
   refresh()
   note(
     (!Object.hasOwn(materials, tool.k) &&
-    !['barrel', 'boulder', 'tnt', 'cryo', 'ramp', 'icicle', 'snowball'].includes(tool.k)
+    ![
+      'barrel',
+      'boulder',
+      'tnt',
+      'cryo',
+      'ramp',
+      'icicle',
+      'cart',
+      'stop',
+      'fang',
+      'charge',
+      'snowball',
+    ].includes(tool.k)
       ? ''
       : weight(materialOf(tool.k)) +
         ' · плотность ' +
@@ -205,13 +242,30 @@ function choose(key) {
 for (const [where, entries] of [
   ['mats', materials],
   ['forms', formNames],
-  ['units', specials],
+  ...['units', 'targets'].map((id) => [
+    id,
+    Object.fromEntries(
+      Object.entries(specials).filter(([k]) => isPig(materialOf(k)) === (id === 'targets')),
+    ),
+  ]),
 ]) {
   for (const [key, name] of Object.entries(entries)) {
     const b = button(where, name, () => {}, where === 'forms' ? null : key)
     if (
       Object.hasOwn(materials, key) ||
-      ['barrel', 'boulder', 'tnt', 'cryo', 'ramp', 'icicle', 'snowball'].includes(key)
+      [
+        'barrel',
+        'boulder',
+        'tnt',
+        'cryo',
+        'ramp',
+        'icicle',
+        'cart',
+        'stop',
+        'fang',
+        'charge',
+        'snowball',
+      ].includes(key)
     )
       b.title = name + ' · ' + weight(materialOf(key))
     b.dataset.piece = key
@@ -281,7 +335,9 @@ function hit(p) {
     if (a.r) return Math.hypot(x, y) <= a.r + 1
     if (a.arch)
       return Math.abs(x) <= 70 && Math.abs(y) <= 60 && (y <= -40 || Math.abs(Math.abs(x) - 50) <= 10)
-    if (a.k === 'icicle') return y >= -a.h / 3 && y <= (2 * a.h) / 3 - (2 * Math.abs(x) * a.h) / a.w
+    if (a.facet) return Math.abs(x / a.w) + Math.abs(y / a.h) <= 0.5
+    if (a.k === 'fang' || a.k === 'icicle')
+      return y >= -a.h / 3 && y <= (2 * a.h) / 3 - (2 * Math.abs(x) * a.h) / a.w
     if (a.slope) return a.slope * x >= -a.w / 3 && y <= a.h / 3 && y >= (a.slope * x * a.h) / a.w - a.h / 3
     if (a.triangle) return y <= a.h / 3 && y >= (-2 * a.h) / 3 + (Math.abs(x) * 2 * a.h) / a.w
     return Math.abs(x) <= a.w / 2 + 0.2 && Math.abs(y) <= a.h / 2 + 0.2
@@ -296,6 +352,7 @@ function place(i, x, y) {
     y = Y - b - 10 * Math.round((Y - y - b) / 10)
   }
   const limit = (v, min, max) => Math.round(Math.min(max, Math.max(min, v)) * 1000) / 1000
+  if (map.center && x + l < 920 && x + r > 740) x = x < 830 ? 740 - r : 920 - l
   return { ...i, x: limit(x, lo - l, hi - r), y: limit(y, 40 - t, Y - b) }
 }
 function move(e) {
@@ -329,7 +386,19 @@ function drop(e) {
         'Выбрано · ' +
           (materials[ghost.k] || specials[ghost.k]) +
           (materials[ghost.k] ||
-          ['barrel', 'boulder', 'tnt', 'cryo', 'ramp', 'icicle', 'snowball'].includes(ghost.k)
+          [
+            'barrel',
+            'boulder',
+            'tnt',
+            'cryo',
+            'ramp',
+            'icicle',
+            'cart',
+            'stop',
+            'fang',
+            'charge',
+            'snowball',
+          ].includes(ghost.k)
             ? ' · ' + weight(materialOf(ghost.k))
             : '') +
           ' · ' +
@@ -408,8 +477,25 @@ set('side', () => {
   ghost = null
   refresh()
 })
+$('centerSling').onchange = () => {
+  const center = $('centerSling').value === 'center'
+  if (
+    map.items.some((i) => {
+      const [l, , r] = bounds(i)
+      return center ? i.x + l < 920 && i.x + r > 740 : i.x + l < 510
+    })
+  ) {
+    refresh()
+    note(center ? 'Освободи центр под рогатку' : 'Перенеси детали из левой части поля')
+    return
+  }
+  change(() => {
+    map.center = center
+  })
+}
 $('theme').onchange = () =>
   change(() => {
+    map.theme = $('theme').value
     map.winter = $('theme').value === 'ice'
   })
 $('mirror').onchange = () => {
@@ -562,9 +648,25 @@ export function drawEditor(dt) {
   ctx.strokeStyle = '#f5fdff'
   ctx.lineWidth = 2 / z
   ctx.strokeRect(l, 40, r - l, Y - 40)
-  ctx.fillStyle = map.winter ? '#2473a5' : '#214e45'
+  if (map.center) {
+    ctx.save()
+    ctx.fillStyle = '#ffcb5544'
+    ctx.fillRect(740, 40, 180, Y - 40)
+    ctx.strokeStyle = '#7d391b'
+    ctx.lineWidth = 16
+    ctx.lineCap = 'round'
+    ctx.beginPath()
+    ctx.moveTo(830, Y)
+    ctx.lineTo(830, 580)
+    ctx.lineTo(805, 526)
+    ctx.moveTo(830, 580)
+    ctx.lineTo(855, 526)
+    ctx.stroke()
+    ctx.restore()
+  }
+  ctx.fillStyle = map.theme === 'grotto' ? '#3d2467' : map.winter ? '#2473a5' : '#214e45'
   ctx.fillRect(-2000, Y, 7000, 800)
-  ctx.fillStyle = map.winter ? '#bffbff' : '#99d944'
+  ctx.fillStyle = map.theme === 'grotto' ? '#72eadf' : map.winter ? '#bffbff' : '#99d944'
   ctx.fillRect(-2000, Y, 7000, 7 / z)
   if (sim) {
     elapsed += dt

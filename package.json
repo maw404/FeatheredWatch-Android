@@ -1,7 +1,7 @@
 {
   "name": "featherwatch-mobile",
-  "version": "5.0.0",
-  "description": "Пернатый дозор 5.0 • мобильная версия для Android",
+  "version": "1.6.0",
+  "description": "Пернатый дозор 1.6.0 • мобильная версия для Android",
   "private": true,
   "scripts": {
     "prepare:web": "node scripts/prepare-web.mjs",
@@ -12,8 +12,7 @@
     "@capacitor/android": "^6.1.2",
     "@capacitor/app": "^6.0.1",
     "@capacitor/core": "^6.1.2",
-    "matter-js": "0.20.0",
-    "peerjs": "^1.5.4"
+    "matter-js": "0.20.0"
   },
   "devDependencies": {
     "@capacitor/cli": "^6.1.2"

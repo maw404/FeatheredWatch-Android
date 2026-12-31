@@ -11,10 +11,9 @@
       http-equiv="Content-Security-Policy"
       content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self' https: wss: ws:; img-src 'self' data: blob:; object-src 'none'; base-uri 'none'"
     />
-    <title>Пернатый дозор 5.0</title>
+    <title>Пернатый дозор 1.6.0</title>
     <link rel="stylesheet" href="./styles.css" />
     <script src="./vendor/matter.min.js"></script>
-    <script src="./vendor/peerjs.min.js"></script>
     <script src="./game/mobileApi.js"></script>
     <script type="module" src="./game/game.js"></script>
   </head>
@@ -34,12 +33,19 @@
         <select id="theme" aria-label="Пейзаж и пол">
           <option value="grass">Зелёные холмы</option>
           <option value="ice">Ледяной перевал</option>
+          <option value="grotto">Сияющий Грот</option>
+        </select>
+        <select id="centerSling" aria-label="Рогатка">
+          <option value="left">Рогатка слева</option>
+          <option value="center">Рогатка в центре</option>
         </select>
         <h3>Материал</h3>
         <div class="pairs" id="mats"></div>
         <h3>Форма</h3>
         <div class="pairs" id="forms"></div>
-        <h3>Цели и объекты</h3>
+        <h3>Свиньи</h3>
+        <div id="targets" class="pairs"></div>
+        <h3>Механизмы</h3>
         <div id="units" class="pairs"></div>
         <h3>Инструменты</h3>
         <div class="pairs"><button id="erase">Ластик</button><button id="clear">Очистить</button></div>
@@ -74,7 +80,7 @@
     </div>
     <input id="importFile" type="file" accept=".json,application/json" hidden />
     <main id="home">
-      <div id="ver">v5.0</div>
+      <div id="ver">v1.6.0</div>
       <h1><span>Пернатый</span><strong>дозор</strong></h1>
       <nav>
         <button id="campaign">
@@ -191,6 +197,15 @@
         <div class="chip" id="hint"></div>
       </div>
     </div>
+    <div id="wallet" class="chip" hidden></div>
+    <section id="offer" hidden>
+      <div class="card outcome">
+        <h2>Ещё один выстрел?</h2>
+        <p id="funds"></p>
+        <button class="gold" id="buy"></button><button id="exchange">6 зёрен → 3 самоцвета</button
+        ><button id="decline">Завершить</button><button id="restart">Сначала</button>
+      </div>
+    </section>
     <section id="finish" hidden>
       <div class="card outcome">
         <div id="resultTag"></div>

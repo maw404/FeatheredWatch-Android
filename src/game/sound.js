@@ -46,6 +46,8 @@ const tunes = {
 }
 for (const score of Object.values(tunes)) score[3] = score[3].split(' ')
 const voices = {
+  pick: [250, 499, 217],
+  mole: [132, 97, 274],
   red: [306, 488, 242],
   yellow: [429, 770, 560],
   blue: [537, 868, 675],
@@ -230,6 +232,27 @@ export class SoundEngine {
       for (let i = 0; i < count; i++) t(f + i * 8, f * 0.5, 0.068, 0.2, 'triangle', i * dt)
     }
     switch (k) {
+      case 'pick':
+        taps(3, 0.056, 378)
+        noise(1600, 200, 0.22, 0.21)
+        bell(743, 0.1)
+        break
+      case 'mole':
+      case 'hole':
+        t(233, 54, 0.36, 0.19, 'triangle')
+        noise(823, 111, 0.34, 0.26)
+        break
+      case 'rise':
+        t(86, 450, 0.31, 0.21)
+        noise(245, 1354, 0.26, 0.23)
+        break
+      case 'prism':
+      case 'gem':
+      case 'jewel':
+        bell(622)
+        bell(932, 0.088)
+        bell(1244, 0.17, 0.08)
+        break
       case 'ui':
         t(345, 492, 0.115, 0.115)
         break
@@ -271,6 +294,7 @@ export class SoundEngine {
         break
       case 'egg':
       case 'barrel':
+      case 'charge':
       case 'tnt':
       case 'black':
       case 'thud':
@@ -313,6 +337,14 @@ export class SoundEngine {
       case 'red':
         this.launch('red')
         break
+      case 'lamp':
+      case 'shell':
+      case 'fusePig':
+      case 'pip':
+      case 'chief':
+      case 'driver':
+      case 'titan':
+      case 'regent':
       case 'grunt':
       case 'pig':
       case 'guard':
@@ -349,6 +381,10 @@ export class SoundEngine {
         bell(k === 'thick' ? 409 : 643)
         noise(1722, 367, 0.29, 0.287)
         break
+      case 'ore':
+      case 'mono':
+      case 'stop':
+      case 'fang':
       case 'steel':
         bell(289)
         bell(721, 0.018)

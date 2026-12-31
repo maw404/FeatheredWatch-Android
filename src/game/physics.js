@@ -1,3 +1,4 @@
+import { miners, rocks } from './grotto.js'
 import { GROUND_Y, birdSize } from './levels.js'
 const { Bodies, Body, Engine, Events, Composite } = globalThis.Matter
 export const STEP = 1000 / 60,
@@ -15,6 +16,9 @@ export const pigs = {
   builder: { name: 'Строитель', hp: 45, damageMultiplier: 1.08 },
   brute: { name: 'Громила', hp: 85, damageMultiplier: 0.72 },
   sapper: { name: 'Подрывник', hp: 34, damageMultiplier: 1.12 },
+  ...Object.fromEntries(
+    Object.entries(miners).map(([k, [name, hp, damageMultiplier]]) => [k, { name, hp, damageMultiplier }]),
+  ),
 }
 export const isPig = (k) => Object.hasOwn(pigs, k)
 export const winterPigs = {
@@ -25,6 +29,8 @@ export const winterPigs = {
 }
 export const FRAGILE_ICE_DENSITY = 0.00085
 export const density = {
+  ...Object.fromEntries(Object.entries(rocks).map(([k, v]) => [k, v[1]])),
+  ...Object.fromEntries(Object.entries(miners).map(([k, v]) => [k, v[4]])),
   snow: 0.00072,
   ice: FRAGILE_ICE_DENSITY,
   glass: 0.00095,
@@ -55,6 +61,7 @@ export function weight(k) {
   return !d ? '' : d < 0.0015 ? 'Лёгкий' : d < 0.003 ? 'Средний' : d < 0.005 ? 'Тяжёлый' : 'Сверхтяжёлый'
 }
 export const hp = {
+  ...Object.fromEntries(Object.entries(rocks).map(([k, v]) => [k, v[2]])),
   snow: 112,
   fir: 83,
   thick: 139,
@@ -78,7 +85,7 @@ export const hp = {
 export function impact(target, src, dv, normalY) {
   const k = src.data?.k
   if (k === 'fragment') return 65
-  if (k === 'icicle' && !src.isStatic) return 400
+  if (['icicle', 'fang'].includes(k) && !src.isStatic) return 400
   const above = src.position.y < target.position.y
   const down = above
     ? 0
@@ -89,10 +96,19 @@ export function impact(target, src, dv, normalY) {
   const impulse = moving ? src.mass * dv * factor * (src.density <= 0.001 ? 0.48 : 1) : 0
   const helmet =
     target.data?.k === 'builder' && above && !src.data?.bird && src.mass < 5 && Math.abs(normalY) > 0.5
-  return Math.max(
-    fall,
-    impulse * (helmet ? 0.28 : 1),
-    src.isStatic || src.data?.bird ? 1.05 * Math.max(0, dv - 2) ** 2 : 0,
+  const shield =
+    target.data?.k === 'lamp' && above
+      ? 0.38
+      : target.data?.k === 'chief' && Math.abs(normalY) < 0.55
+        ? 0.34
+        : 1
+  return (
+    shield *
+    Math.max(
+      fall,
+      impulse * (helmet ? 0.28 : 1),
+      src.isStatic || src.data?.bird ? 1.05 * Math.max(0, dv - 2) ** 2 : 0,
+    )
   )
 }
 export function vector(dx, dy, side, both = false) {
@@ -218,7 +234,7 @@ export class World {
           ],
           opts,
         )
-      : k === 'icicle'
+      : ['icicle', 'fang'].includes(k)
         ? Bodies.fromVertices(
             x,
             y,
@@ -231,22 +247,42 @@ export class World {
             ],
             opts,
           )
-        : item.triangle
+        : item.facet
           ? Bodies.fromVertices(
               x,
               y,
               [
                 [
-                  { x: -w / 2, y: h / 3 },
-                  { x: 0, y: (-2 * h) / 3 },
-                  { x: w / 2, y: h / 3 },
+                  { x: 0, y: -h / 2 },
+                  { x: w / 2, y: 0 },
+                  { x: 0, y: h / 2 },
+                  { x: -w / 2, y: 0 },
                 ],
               ],
               opts,
             )
-          : r
-            ? Bodies.circle(x, y, r, opts, 32)
-            : Bodies.rectangle(x, y, w, h, opts)
+          : item.triangle
+            ? Bodies.fromVertices(
+                x,
+                y,
+                [
+                  [
+                    { x: -w / 2, y: h / 3 },
+                    { x: 0, y: (-2 * h) / 3 },
+                    { x: w / 2, y: h / 3 },
+                  ],
+                ],
+                opts,
+              )
+            : r
+              ? Bodies.circle(x, y, r, opts, 32)
+              : Bodies.rectangle(x, y, w, h, opts)
+    if (k === 'cart') {
+      Body.setInertia(b, Infinity)
+      b.friction = 0.008
+      b.frictionAir = 0.002
+    }
+    if (k === 'pip' || k === 'prism') b.restitution = k === 'pip' ? 0.64 : 1.04
     if (item.hanging) {
       Body.setStatic(b, true)
       b.isSensor = true
@@ -257,6 +293,8 @@ export class World {
       id: ++this.next,
       hp: item.winter && winterPigs[k] ? winterPigs[k][1] : hp[k] || 1,
     }
+    if (isPig(k)) b.data.maxHp = b.data.hp
+    if (k === 'regent') b.shield = hp.regent
     this.bodies.set(b.data.id, b)
     Composite.add(this.engine.world, b)
     this.revision++
@@ -308,6 +346,8 @@ export class World {
   fire(side, k, v, wind) {
     if (this.shot || this.time < 90) return false
     this.gravity()
+    for (const boss of this.bodies.values())
+      if (boss.data.k === 'regent') boss.shield = Math.max(0, boss.data.hp - 150)
     const pos = this.map.slings[side]
     const b = this.add({ ...pos, bird: true, k, r: birdSize(k), team: side })
     b.data.dir = Math.sign(v.x) || (side ? -1 : 1)
@@ -317,8 +357,13 @@ export class World {
   }
   ability() {
     const s = this.shot
+    if (s?.dig) {
+      if (s.emerge) return false
+      s.emerge = true
+      return true
+    }
     if (!s || s.used || !this.bodies.has(s.b.data.id)) return false
-    if (['green', 'yellow', 'drill'].includes(s.k) && s.hit !== null) return false
+    if (['green', 'yellow', 'drill', 'pick', 'mole'].includes(s.k) && s.hit !== null) return false
     if (![s.b.position.x, s.b.position.y, s.b.velocity.x, s.b.velocity.y].every(Number.isFinite))
       return false
     s.used = true
@@ -332,15 +377,21 @@ export class World {
       r: s.k === 'black' ? 150 : undefined,
       id: s.k === 'black' ? b.data.id : undefined,
     })
-    if (s.k === 'frostRed') this.freeze(x, y, 212)
+    if (s.k === 'mole') {
+      s.dig = 'dive'
+      b.data.dig = true
+      b.collisionFilter.mask = 0
+      this.revision++
+      Body.setVelocity(b, { x: b.data.dir * 4, y: 26 })
+    } else if (s.k === 'frostRed') this.freeze(x, y, 212)
     else if (s.k === 'frostBlack') {
       s.hit ??= s.age
       this.remove(b)
       this.pulverize(x, y, 153)
-    } else if (s.k === 'drill') {
+    } else if (s.k === 'drill' || s.k === 'pick') {
       const v = 30 / Math.max(0.01, b.speed)
       s.course = { x: vx * v, y: vy * v }
-      s.drillUntil = s.age + 20
+      s.drillUntil = s.age + (s.k === 'pick' ? 16 : 20)
       b.data.drilling = true
       Body.setVelocity(b, s.course)
     } else if (s.k === 'black') {
@@ -415,9 +466,16 @@ export class World {
     this.fx({ k: 'freeze', x, y, r })
     for (const b of this.bodies.values()) {
       const d = b.data
-      if (d.bird || d.hp <= 0 || isPig(d.k) || Math.hypot(b.position.x - x, b.position.y - y) > r) continue
+      if (
+        d.k === 'mono' ||
+        d.bird ||
+        d.hp <= 0 ||
+        isPig(d.k) ||
+        Math.hypot(b.position.x - x, b.position.y - y) > r
+      )
+        continue
       this.releaseSpike(b)
-      d.spike = d.k === 'icicle' || d.spike
+      d.spike = ['icicle', 'fang'].includes(d.k) || d.spike
       d.k = 'ice'
       d.hp = Math.min(d.hp, 14)
       Body.setDensity(b, FRAGILE_ICE_DENSITY)
@@ -468,6 +526,35 @@ export class World {
   }
   flight(s) {
     const b = s.b
+    if (s.dig) {
+      const dir = b.data.dir,
+        x = b.position.x,
+        y = GROUND_Y + 42
+      if (s.dig === 'dive') {
+        Body.setVelocity(b, { x: 4 * dir, y: 26 })
+        if (b.position.y >= GROUND_Y) {
+          s.dig = 'tunnel'
+          s.entry = x
+          Body.setPosition(b, { x, y })
+          this.fx({ k: 'hole', x, y: GROUND_Y })
+        }
+      }
+      if (s.dig === 'tunnel') {
+        const distance = Math.abs(x - s.entry)
+        Body.setPosition(b, { x, y })
+        Body.setVelocity(b, { x: 15 * dir, y: 0 })
+        if ((s.emerge && distance >= 45) || distance >= 1080 || x < 65 || x > this.map.width - 65) {
+          s.dig = null
+          b.data.dig = false
+          b.collisionFilter.mask = 0xffffffff
+          Body.setPosition(b, { x, y: GROUND_Y - b.data.r - 2 })
+          Body.setVelocity(b, { x: dir * 3, y: -19 })
+          this.fx({ k: 'rise', x, y: GROUND_Y })
+          this.blast({ x, y: GROUND_Y + 16, r: 191, power: 355, limit: 17 })
+          this.revision++
+        }
+      }
+    }
     if (s.turning) {
       const f = Math.min(1, (s.age - s.turning.start) / 42),
         smooth = f * f * (3 - 2 * f)
@@ -536,15 +623,40 @@ export class World {
     this.bodies.delete(b.data.id)
     Composite.remove(this.engine.world, b)
   }
+  launchCart(origin) {
+    const cars = [...this.bodies.values()].filter((b) => b.data.k === 'cart' && b.data.hp > 0)
+    const distance = (b) => Math.hypot(b.position.x - origin.x, b.position.y - origin.y)
+    const cart = cars.sort((a, b) => distance(a) - distance(b))[0]
+    if (cart && distance(cart) < 450)
+      Body.setVelocity(cart, { x: Math.sign(origin.x - cart.position.x || 1) * 16, y: 0 })
+  }
   damage(b, amount, blast = false, dust = false) {
     const a = b.data
     if (!a || a.bird || a.hp <= 0 || amount < 2) return
+    if (a.k === 'mono') return
+    if (
+      a.k === 'gem' &&
+      !b.mined &&
+      (amount >= 6 || amount >= a.hp) &&
+      this.next > this.map.items.length &&
+      this.map.theme === 'grotto'
+    ) {
+      b.mined = true
+      this.fx({ k: 'jewel', ...b.position, hit: true })
+    }
+    if (a.k === 'shell' && !b.cracked) {
+      b.cracked = true
+      amount *= 0.31
+    }
     if (a.k === 'steel' && !blast && amount < 1e6) return
+    const previous = a.hp
     a.hp -= amount * (a.damageMultiplier ?? 1)
+    if (a.k === 'regent') a.hp = Math.max(b.shield, a.hp)
+    if (previous === a.hp) return
     if (a.hp > 0) {
       if (isPig(a.k) && amount > 6 && (b.grunt ?? -30) < this.time - 22) {
         b.grunt = this.time
-        this.fx({ k: 'grunt', hit: true, ...b.position })
+        this.fx({ k: 'grunt', target: a.id, hit: true, ...b.position })
       }
       return
     }
@@ -553,6 +665,9 @@ export class World {
     this.score += points
     this.fx({ k: dust && !isPig(a.k) ? 'ice' : a.k, x, y, id: a.id, points })
     if (dust && !isPig(a.k)) return
+    if (a.k === 'driver' || a.k === 'stop') this.launchCart(b.position)
+    if (a.k === 'charge' || a.k === 'fusePig')
+      this.blasts.push({ x, y, r: 218, power: 242, penetrate: true })
     if (a.k === 'sapper') this.blasts.push({ x, y, r: 104, power: 94 })
     if (a.k === 'cryo') this.blasts.push({ x, y, r: 210, power: 231, cryo: true })
     if (a.k === 'tnt') this.blasts.push({ x, y, r: 235, power: 270, penetrate: true })
@@ -604,7 +719,7 @@ export class World {
         if (t.data.k === 'cryo' && o.data && !o.isStatic && o.position.y < t.position.y && dv > 0.22)
           this.damage(t, 1000, true)
         if (
-          t.data.k === 'brute' &&
+          ['titan', 'brute'].includes(t.data.k) &&
           Body.getVelocity(t).y > 5 &&
           dv > 4 &&
           o.position.y > t.position.y &&
@@ -642,6 +757,18 @@ export class World {
         const k = target.data.k,
           f = src.data?.k
         if (isPig(k)) continue
+        if (f === 'pick' && ['ore', 'gem', 'stone', 'boulder', 'thick', 'snowball', 'fang'].includes(k)) {
+          this.damage(target, src.data.drilling ? 1500 : energy * 4)
+          if (src.data.drilling) src.carry = s.course
+          continue
+        }
+        if (k === 'cart' && src.data?.bird)
+          target.carry = { x: Math.sign(Body.getVelocity(src).x || 1) * 14, y: 0 }
+        if (f === 'cart' && dv > 3) this.damage(target, energy * 4)
+        if (k === 'prism' && src.data?.bird) {
+          src.carry = { x: Body.getVelocity(src).x * 0.85, y: -15 }
+          continue
+        }
         if (k === 'ramp' && src.data?.bird) continue
         if (src.data?.drilling) {
           if (['snow', 'fir', 'ice', 'wood', 'glass'].includes(k)) {
@@ -726,11 +853,13 @@ export class World {
       }
     // Длина свободного подшага ускорителя не больше 9 единиц.
     const sub =
-      s && ['yellow', 'drill'].includes(s.k) ? Math.min(6, Math.max(1, Math.ceil(s.b.speed / 9))) : 1
+      s && (['yellow', 'drill', 'pick', 'mole'].includes(s.k) || s.b.speed > 23)
+        ? Math.min(6, Math.max(1, Math.ceil(s.b.speed / 9)))
+        : 1
     for (let j = 0; j < sub; j++) {
       if (s)
         for (const b of this.bodies.values())
-          if (b.data.bird && (s.hit === null || b.position.y < GROUND_Y - 27))
+          if (b.data.bird && !s.dig && (s.hit === null || b.position.y < GROUND_Y - 27))
             Body.applyForce(b, b.position, {
               x: (b.mass * s.wind) / STEP ** 2,
               y:
@@ -788,7 +917,16 @@ export class World {
     }
     for (const b of this.bodies.values())
       if (b.position.y > GROUND_Y + 65 || b.position.x < -90 || b.position.x > this.map.width + 90) {
-        if (b.data.bird) {
+        if (b.data.k === 'regent') {
+          // Падение со сцены не обходит защиту трона.
+          this.damage(b, 1000)
+          Body.setPosition(b, {
+            x: Math.min(this.map.width - 66, Math.max(66, b.data.x)),
+            y: GROUND_Y - 125,
+          })
+          Body.setVelocity(b, { x: 0, y: 0 })
+        } else if (b.data.k === 'mono') this.remove(b)
+        else if (b.data.bird) {
           if (s && s.hit === null) s.hit = s.age
           this.fx({ k: 'out', id: b.data.id, ...b.position })
           this.remove(b)

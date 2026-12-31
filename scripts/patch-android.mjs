@@ -17,7 +17,16 @@ if (!manifest.includes('ACCESS_NETWORK_STATE')) {
 }
 fs.writeFileSync(manifestPath, manifest)
 
-// 2. Полноэкранный режим без системных панелей + поддержка выреза камеры
+// 2. Проставляем versionCode 6 и versionName "1.6.0" в android/app/build.gradle
+const gradlePath = 'android/app/build.gradle'
+if (fs.existsSync(gradlePath)) {
+  let gradle = fs.readFileSync(gradlePath, 'utf8')
+  gradle = gradle.replace(/versionCode\s+\d+/, 'versionCode 6')
+  gradle = gradle.replace(/versionName\s+"[^"]+"/, 'versionName "1.6.0"')
+  fs.writeFileSync(gradlePath, gradle)
+}
+
+// 3. Полноэкранный режим без системных панелей + поддержка выреза камеры
 const mainActPath = 'android/app/src/main/java/game/featherwatch/mobile/MainActivity.java'
 const mainAct = `package game.featherwatch.mobile;
 
@@ -62,8 +71,8 @@ public class MainActivity extends BridgeActivity {
 `
 fs.writeFileSync(mainActPath, mainAct)
 
-// 3. Копируем нарезанные иконки приложения (бордовая птица)
+// 4. Копируем нарезанные иконки приложения (бордовая птица)
 if (fs.existsSync('android-resources/res')) {
   fs.cpSync('android-resources/res', 'android/app/src/main/res', { recursive: true })
 }
-console.log('Android project patched: sensorLandscape, fullscreen, custom icons')
+console.log('Android project patched: v1.6.0, sensorLandscape, fullscreen, custom icons')
